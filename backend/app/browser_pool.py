@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import sys
 import time
 from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
@@ -61,6 +62,9 @@ class BrowserPool:
 
     # ------------------------------------------------------------------ launch
     async def start(self) -> None:
+        if sys.platform == "win32" and isinstance(asyncio.get_running_loop(), asyncio.SelectorEventLoop):
+            raise RuntimeError("Playwright needs the Proactor event loop on Windows. Start the API without --reload "
+                               "(uvicorn --reload/--workers switch Windows to the selector loop).")
         async with self._lock:
             if self._pw is None:
                 self._closed = False

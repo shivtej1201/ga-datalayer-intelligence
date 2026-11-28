@@ -34,6 +34,20 @@ playwright install chromium          # Playwright is pinned (1.63.0) so the Chro
 uvicorn app.main:app --port 8010
 ```
 
+#### Windows (PowerShell)
+
+```powershell
+cd backend
+py -3.13 -m venv .venv
+.\.venv\Scripts\Activate.ps1      # if blocked: Set-ExecutionPolicy -Scope CurrentUser RemoteSigned
+python -m pip install -r requirements-dev.txt
+python -m playwright install chromium
+python -m uvicorn app.main:app --port 8010   # no --reload on Windows: Playwright needs the Proactor event loop
+```
+
+Use `python -m playwright` / `python -m uvicorn` / `python -m pytest`: they work even when pip's `Scripts`
+folder is not on `PATH`.
+
 ### Frontend
 
 ```bash

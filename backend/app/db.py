@@ -185,10 +185,16 @@ V1_ADDED_COLUMNS = {
 }
 
 
+def _ro_uri(path: Path) -> str:
+    """Read-only SQLite URI. ``Path.as_uri()`` yields ``file:///F:/dir/db`` on Windows (a raw
+    ``file:F:\\dir`` is not a valid URI) and percent-encodes spaces/special characters."""
+    return Path(path).resolve().as_uri() + "?mode=ro"
+
+
 def connect_sync(path: Path | None = None, readonly: bool = False) -> sqlite3.Connection:
     path = path or DB_PATH
     if readonly:
-        conn = sqlite3.connect(f"file:{path}?mode=ro", uri=True, check_same_thread=False,
+        conn = sqlite3.connect(_ro_uri(path), uri=True, check_same_thread=False,
                                timeout=settings.db_busy_timeout_ms / 1000)
     else:
         conn = sqlite3.connect(path, check_same_thread=False, timeout=settings.db_busy_timeout_ms / 1000,
@@ -306,7 +312,7 @@ async def db():
 @asynccontextmanager
 async def read_db():
     """Read-only connection (cannot take write locks)."""
-    conn = await aiosqlite.connect(f"file:{DB_PATH}?mode=ro", uri=True, timeout=settings.db_busy_timeout_ms / 1000)
+    conn = await aiosqlite.connect(_ro_uri(DB_PATH), uri=True, timeout=settings.db_busy_timeout_ms / 1000)
     conn.row_factory = aiosqlite.Row
     try:
         await conn.execute(f"PRAGMA busy_timeout={settings.db_busy_timeout_ms}")
