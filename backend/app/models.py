@@ -1,1 +1,1 @@
-# v0.5 uses aiosqlite directly for predictable async runtime behavior.
+# v0.6 uses sqlite3/aiosqlite directly; the schema lives in app/db.py.
