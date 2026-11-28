@@ -7,7 +7,7 @@ TCP congestion control uses) adjusts a resizable limiter:
   ``adapt_mem_high``, browser RSS > ``max_browser_rss_mb``, recent failure rate
   > ``adapt_failure_rate_high`` or median navigation latency > ``adapt_latency_factor``
   x the baseline measured at low concurrency.
-* **stable and saturated** (increase by 1): CPU < ``adapt_cpu_low``, memory
+* **stable and saturated** (increase by max(1, 25%)): CPU < ``adapt_cpu_low``, memory
   comfortable, failures low, and all current slots in use (there is demand).
 
 The limit always stays within ``[min_concurrency, max_concurrency]`` so
@@ -97,7 +97,8 @@ class AdaptiveLimiter:
                 await self._set(int(self.limit * 0.7) if self.limit > 1 else 1, "decrease: " + ", ".join(reasons))
         elif (cpu < cfg.adapt_cpu_low and mem < cfg.adapt_mem_high - 10 and fail_rate <= cfg.adapt_failure_rate_high / 2
               and self.active >= self.limit and cooldown > 1.5):
-            await self._set(self.limit + 1, f"increase: stable (cpu {cpu:.0f}%, mem {mem:.0f}%)")
+            step = max(1, self.limit // 4)  # ~25% growth: reaches capacity quickly, AIMD decrease still guards
+            await self._set(self.limit + step, f"increase: stable (cpu {cpu:.0f}%, mem {mem:.0f}%)")
         else:
             self.last_reason = "hold" + (f" (cpu {cpu:.0f}%)" if cpu else "")
             metrics.gauge("concurrency_limit", self.limit)

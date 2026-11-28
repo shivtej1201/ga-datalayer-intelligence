@@ -94,7 +94,7 @@ class JobRunner:
                 if self.cancel.is_set():
                     await self.m.limiter.release()
                     break
-                await writer.call(lambda c, uid=r["url_id"]: (
+                writer.call_nowait(lambda c, uid=r["url_id"]: (
                     c.execute("UPDATE job_urls SET state='RUNNING',started_at=CURRENT_TIMESTAMP WHERE job_id=? AND url_id=?",
                               (self.job_id, uid)),
                     c.execute("UPDATE urls SET status='RUNNING',updated_at=CURRENT_TIMESTAMP WHERE id=?", (uid,))))
@@ -115,7 +115,10 @@ class JobRunner:
             if bundle.get("cancelled"):
                 await self._reset_url(url_id)
                 return
-            await writer.submit_page(bundle)
+            page_id = await writer.submit_page(bundle)
+            log.info("url done", extra={"job_id": self.job_id, "page_id": page_id, "url": url, "stage": "CRAWL",
+                                        "duration_ms": bundle.get("duration_ms"), "status": bundle.get("state"),
+                                        "error_code": bundle.get("error_code"), "retry_count": max(0, (bundle.get("attempts") or 1) - 1)})
         except asyncio.CancelledError:
             await asyncio.shield(self._reset_url(url_id))
             raise
@@ -168,7 +171,7 @@ class JobManager:
 
     async def start(self) -> None:
         await writer.start()
-        self.limiter = AdaptiveLimiter(settings.crawl_concurrency, settings.min_concurrency, settings.max_concurrency,
+        self.limiter = AdaptiveLimiter(settings.crawl_concurrency, settings.min_concurrency, settings.effective_max_concurrency(),
                                        settings.adaptive_concurrency, settings)
         await self.recover()
         self._adapt_task = asyncio.create_task(self._adapt_loop())

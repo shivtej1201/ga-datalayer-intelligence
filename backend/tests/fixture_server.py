@@ -19,7 +19,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlsplit
 
-SITE = Path(__file__).parent / "fixtures" / "site"
+SITE = (Path(__file__).resolve().parent / "fixtures" / "site")
 HITS: collections.Counter = collections.Counter()
 
 GEN_ITEMS = [{"item_id": f"SKU-{i}", "item_name": f"Product {i}", "item_brand": "Acme", "price": 10 + i, "quantity": 1} for i in range(4)]

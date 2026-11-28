@@ -1,92 +1,110 @@
-# GA Data Layer Intelligence — v0.5.0
+# GA Data Layer Intelligence — v0.6.0
 
-Standalone runtime implementation intelligence platform for websites using GA4.
+Runtime implementation intelligence for websites using GA4: what the page pushes to `dataLayer`, what GA4
+actually receives, why each event fired, and exactly where the two diverge.
 
-## What v0.5 does
+v0.6 is the **full-pipeline optimization release** (epic US-01…US-45). Every v0.5 validation capability is
+preserved, the v0.5 API contract is kept (superset responses), and diagnostics are more accurate.
+See [`docs/OPTIMIZATION.md`](docs/OPTIMIZATION.md) for the per-story implementation and verification record,
+and [`docs/BENCHMARKS.md`](docs/BENCHMARKS.md) for measured results.
 
-- Accepts single URLs, bulk URLs, or CSV URL imports.
-- Uses Playwright to instrument the page before application JavaScript runs.
-- Captures initial `window.dataLayer` state and later `dataLayer.push()` events.
-- Captures safe click/submit interaction telemetry without intentionally activating dangerous actions.
-- Observes GA4 `/g/collect` network requests and extracts event/parameter evidence.
-- Observes `gtag('config')` and `gtag('event')` calls when the site exposes them in the browser runtime.
-- Detects GA4 Measurement IDs and GTM container IDs from inspected source/runtime evidence.
-- Correlates Data Layer events with GA4 observations using normalized event names, parameter overlap, and timing.
-- Produces parameter-level evidence: common fields, missing-in-GA fields, missing-in-Data-Layer fields, and differing values.
-- Validates common ecommerce Data Layer structures, including `ecommerce.items`, item identity, value/currency consistency.
-- Generates issue codes and severity with page evidence.
-- Provides page health scoring and a runtime timeline.
-- Exports Pages, Event Mappings, and Issues as CSV.
-- Keeps GA credentials server-side.
-- Redacts obvious sensitive parameter names by default before persistence.
-- SQLite WAL + async DB access for the local-first deployment.
+## Pipeline
 
-## Important scope boundary
+```
+URL / CSV ─► validate ─► normalize ─► dedupe ─► SSRF + project domain policy ─► job_urls queue
+   ─► adaptive limiter ─► browser pool (1 Chromium, fresh context per URL, resource blocking)
+   ─► init-script instrumentation (dataLayer accessor, push wrapper, gtag, interactions)
+   ─► navigation ─► adaptive observation window ─► safe interaction probe
+   ─► GA4 collect capture (batched POST, pr1~ items) + gtm.js/gtag.js capture
+   ─► analysis (pure Python, off the event loop): triggers · GTM/GA4 config detection · correlation
+      · parameter comparison · ecommerce validation · deduplicated issues · health · timeline · redaction
+   ─► batched single-writer persistence (group commit) ─► read-only API connections
+   ─► API (paged/filtered/sorted, cached aggregates, SSE job stream, streamed CSV) ─► dashboard
+```
 
-The browser can observe GTM container presence and runtime/network signals, but it cannot reliably expose every GTM tag, trigger, variable, or server-side GTM configuration. v0.5 therefore reports observable evidence and does not pretend to reconstruct hidden GTM internals.
+## Running
 
-## Backend
+### Backend
 
 ```bash
 cd backend
-python -m venv .venv
-# activate the virtual environment using your platform's normal method
-pip install -r requirements.txt
-playwright install chromium
-uvicorn app.main:app --reload --port 8010
+python -m venv .venv && . .venv/bin/activate
+pip install -r requirements-dev.txt
+playwright install chromium          # Playwright is pinned (1.63.0) so the Chromium build is controlled
+uvicorn app.main:app --port 8010
 ```
 
-## Frontend
+### Frontend
 
 ```bash
 cd frontend
-npm install
-npm run dev
+npm ci
+npm run dev          # http://127.0.0.1:5173  (VITE_API_URL=http://127.0.0.1:8010 by default)
+npm run build        # production build -> dist/
 ```
 
-Default UI: `http://127.0.0.1:5173`
-Default API: `http://127.0.0.1:8010`
+### Configuration
 
-Optional frontend API override:
+Copy `.env.example` to `.env` (it is git-ignored). Every setting in `backend/app/config.py` can be set by
+environment variable. The important groups: stage timeouts (`CRAWL_TIMEOUT_MS`, `LOAD_TIMEOUT_MS`,
+`OBSERVE_MIN/QUIET/MAX_MS`, `INTERACTION_TIMEOUT_MS`, `URL_DEADLINE_MS`, `API_TIMEOUT_MS`), concurrency
+(`ADAPTIVE_CONCURRENCY`, `MIN/MAX_CONCURRENCY`), resource blocking (`BLOCK_IMAGES/FONTS/MEDIA/ADS`,
+`EXTRA_BLOCK_PATTERNS`, `NEVER_BLOCK_PATTERNS`), payload limits, probe limits, URL normalization policy
+(`URL_TRAILING_SLASH=strip|keep|add`, `URL_SORT_QUERY`, `URL_STRIP_TRACKING_PARAMS`) and security
+(`REDACT_SENSITIVE_VALUES`, `ALLOW_PRIVATE_TARGETS` — dev only, `ALLOWED_PORTS`).
 
-```text
-VITE_API_URL=http://127.0.0.1:8010
+GA4 Data API credentials (`GA_CREDENTIALS_JSON` or `GOOGLE_APPLICATION_CREDENTIALS` + `GA_PROPERTY_ID`) stay
+server-side; `/api/ga/status` only ever returns `{"configured": bool}`.
+
+## Tests
+
+```bash
+cd backend && pytest                        # 133 tests: unit, correlation, DB/migration, functional fixtures,
+                                            # recovery (crash/timeout/cancel/resume), API contract, security
+cd frontend && npm run build && npm run test:e2e   # 10 browser regression tests against the real stack
 ```
 
-## GA4 credentials
+`backend/tests/fixtures/site/` is a deterministic fixture website (fake gtag.js / gtm.js that behave like the
+real libraries) and `tests/fixtures/expected.json` holds the golden expected result for each scenario.
 
-Copy `.env.example` to `.env` and configure either:
+## Benchmarks
 
-- `GA_CREDENTIALS_JSON` for a service-account JSON object, or
-- `GOOGLE_APPLICATION_CREDENTIALS` for a service-account JSON file path,
+```bash
+cd backend
+python bench/benchmark.py --sizes 100,500,1000,5000,10000
+python bench/benchmark.py --sizes 100 --legacy-path /path/to/v0.5/backend   # before/after comparison
+```
 
-plus `GA_PROPERTY_ID`.
-
-The browser frontend never receives these credentials.
+Each run is isolated in its own subprocess; results land in `bench/results/` as JSON + Markdown. Targets are
+intentionally not encoded — agree them separately and compare against the recorded runs.
 
 ## API surface
 
-- `POST /api/urls` — add one URL
-- `POST /api/urls/bulk` — add URLs
-- `POST /api/urls/csv` — import CSV with `url`/`URL` column
-- `POST /api/jobs` — start an audit
-- `GET /api/jobs/{id}` — job status
-- `GET /api/audit/summary` — command-center metrics
-- `GET /api/audit/pages` — page results
-- `GET /api/audit/page/{id}` — full page evidence
-- `GET /api/audit/mappings` — Data Layer ↔ GA mapping
-- `GET /api/audit/export/pages.csv` — page CSV
-- `GET /api/audit/export/mappings.csv` — mapping CSV
-- `GET /api/audit/export/issues.csv` — issue CSV
-- `GET /api/events/parameters/{page_id}` — parameter evidence
-- `GET /api/ga/status` — GA4 configuration status
-- `POST /api/ga/sync` — sync GA4 event inventory
-- `GET /api/ga/inventory` — synced GA4 event inventory
+v0.5 endpoints are unchanged in path and response keys (new keys were only added). New endpoints:
 
-## Core evidence flow
+| Area | Endpoints |
+|---|---|
+| URLs | `GET /api/urls` (paged, `status`, `q`, `sort`) · `POST /api/urls/csv?async=true` · `GET /api/urls/imports/{id}` |
+| Jobs | `POST /api/jobs/{id}/pause` · `/resume[?include_failed=true]` · `/cancel` · `GET /api/jobs/{id}/urls` · `GET /api/jobs/{id}/events` (SSE) |
+| Audit | `GET /api/audit/issues` · `/issues/summary` · `/report` · `/exports` · `/export/{pages,datalayer,ga4,mappings,parameters,issues,ecommerce,interactions,timeline}.csv` |
+| Page detail | `GET /api/pages/{id}/{overview,datalayer,ga,mappings,parameters,raw-parameters,timeline,interactions,issues,ecommerce}` |
+| System | `GET /api/system/metrics` · `/config` (non-secret) · `GET/POST /api/system/projects` · `PATCH /api/system/projects/{id}` |
 
-`URL → Playwright preload instrumentation → Data Layer timeline → GA4 network observation → gtag signals → normalization → correlation → parameter diff → issue engine → page health → dashboard/export`
+All list endpoints accept `limit`/`offset` and return `items, total, limit, offset, next_offset`; most accept
+`job_id`/`project_id` filters and a whitelisted `sort` (`-field` for descending).
 
-## Production notes
+## Scope boundary
 
-This version is intentionally local-first. For production SaaS deployment, add authentication/authorization, encrypted secret storage, job persistence/queueing, browser pooling, retention policies, rate limiting, tenant isolation, and a stronger network/PII policy before exposing the crawler publicly.
+The browser can observe GTM container presence and runtime/network signals, but not GTM tag/trigger/variable
+configuration or server-side GTM internals. GTM status is therefore reported as `DETECTED`,
+`NOT_DETECTED` or `INCONCLUSIVE`, with the evidence behind it, and nothing beyond that is claimed.
+
+## Operations
+
+* **Backup:** `python backend/scripts/backup_db.py backups/ga.db` (SQLite online backup API; safe while crawling).
+* **Migrations:** applied automatically on start-up (`PRAGMA user_version`); v0.5 databases migrate in place.
+* **Restart safety:** interrupted jobs come back as `PAUSED`; `POST /api/jobs/{id}/resume` re-runs only incomplete URLs.
+* **Logs:** JSON lines on stderr with `job_id, page_id, url, stage, duration_ms, status, error_code, retry_count`.
+* For a public SaaS deployment still add: authentication/authorization, per-tenant isolation, rate limiting,
+  encrypted secret storage, retention policies, and an egress proxy for complete subresource SSRF control
+  (see "Known limitations" in `docs/OPTIMIZATION.md`).

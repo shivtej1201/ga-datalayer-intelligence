@@ -220,9 +220,10 @@ async def inspect_url(pool: BrowserPool, url: str, cfg=settings, allowed_domains
         if cfg.probe_enabled and cfg.max_probes > 0 and pre_probe is not None and not (cancel and cancel.is_set()):
             t2 = time.perf_counter()
             with stage("PROBE", log, url=url):
-                probes = await _probe(page, cfg, nav_state)
+                probes = await _probe(page, cfg, nav_state, ga_requests, crashed)
                 if any(p.get("decision") == "CLICKED" for p in probes) and not nav_state["navigated"]:
-                    await _observe(page, ga_requests, cfg, None, crashed, cancel, quiet_only=True)
+                    await _observe(page, ga_requests, cfg, None, crashed, cancel, quiet_only=True,
+                                   quiet_ms=cfg.post_probe_quiet_ms, max_ms=cfg.post_probe_quiet_ms * 4)
             timings["probe_ms"] = (time.perf_counter() - t2) * 1000
             if not nav_state["navigated"]:
                 snap = await _snapshot(page, cfg) or pre_probe
@@ -281,11 +282,14 @@ async def _snapshot(page, cfg) -> dict | None:
         return None
 
 
-async def _observe(page, ga_requests, cfg, t0, crashed, cancel, quiet_only: bool = False) -> None:
+async def _observe(page, ga_requests, cfg, t0, crashed, cancel, quiet_only: bool = False,
+                   quiet_ms: float | None = None, max_ms: float | None = None, poll_ms: float | None = None) -> None:
+    """Return once DL/gtag/interaction records and GA hits have been unchanged for the quiet window."""
     start = time.perf_counter() if (t0 is None or quiet_only) else t0
     min_s = 0 if quiet_only else cfg.effective_observe_min_ms() / 1000
-    quiet_s = cfg.observe_quiet_ms / 1000
-    max_s = (cfg.observe_quiet_ms * 3 if quiet_only else cfg.observe_max_ms) / 1000
+    quiet_s = (quiet_ms if quiet_ms is not None else cfg.observe_quiet_ms) / 1000
+    max_s = (max_ms if max_ms is not None else (cfg.observe_quiet_ms * 3 if quiet_only else cfg.observe_max_ms)) / 1000
+    poll_s = (poll_ms if poll_ms is not None else cfg.observe_poll_ms) / 1000
     last_sig, last_change = None, time.perf_counter()
     while True:
         now = time.perf_counter()
@@ -301,10 +305,10 @@ async def _observe(page, ga_requests, cfg, t0, crashed, cancel, quiet_only: bool
         elapsed = now - start
         if elapsed >= max_s or (elapsed >= min_s and now - last_change >= quiet_s):
             return
-        await asyncio.sleep(cfg.observe_poll_ms / 1000)
+        await asyncio.sleep(poll_s)
 
 
-async def _probe(page, cfg, nav_state) -> list[dict]:
+async def _probe(page, cfg, nav_state, ga_requests, crashed) -> list[dict]:
     try:
         cands = await asyncio.wait_for(page.evaluate(PROBE_CANDIDATES_JS, [cfg.max_probes, cfg.max_recorded_probe_candidates]),
                                        cfg.interaction_timeout_ms / 1000)
@@ -328,7 +332,9 @@ async def _probe(page, cfg, nav_state) -> list[dict]:
             d["timestamp_ms"] = time.time() * 1000
             await el.click(timeout=cfg.interaction_timeout_ms, no_wait_after=True)
             d["decision"] = "CLICKED"
-            await page.wait_for_timeout(cfg.probe_wait_ms)
+            # settle: return as soon as the click's pushes/hits have stopped arriving (<= probe_wait_ms)
+            await _observe(page, ga_requests, cfg, None, crashed, None, quiet_only=True,
+                           quiet_ms=cfg.probe_settle_ms, max_ms=cfg.probe_wait_ms, poll_ms=50)
         except PWTimeout:
             d.update(decision="FAILED", reason="CLICK_TIMEOUT")
         except PWError as exc:

@@ -1,16 +1,70 @@
-import React,{useEffect,useState} from 'react';import{createRoot}from'react-dom/client';import{Activity,Database,Radio,ShieldAlert,Play,RefreshCw,AlertTriangle,Clock3,Layers,Download,Search,ChevronRight,GitCompareArrows,Tag,MousePointer2}from'lucide-react';import'./styles.css';
-const API=import.meta.env.VITE_API_URL||'http://127.0.0.1:8010';
-const fetchJson=async(p:string)=>{const r=await fetch(API+p);return r.json()};
-function App(){const[s,setS]=useState<any>({}),[pages,setPages]=useState<any[]>([]),[maps,setMaps]=useState<any[]>([]),[tab,setTab]=useState('overview'),[selected,setSelected]=useState<any>(null),[urls,setUrls]=useState(''),[busy,setBusy]=useState(false),[query,setQuery]=useState('');
- const load=async()=>{const[a,b,c]=await Promise.all([fetchJson('/api/audit/summary'),fetchJson('/api/audit/pages?limit=100'),fetchJson('/api/audit/mappings?limit=200')]);setS(a);setPages(b.items||[]);setMaps(c.items||[])};useEffect(()=>{load()},[]);
- const run=async()=>{const list=urls.split(/[\n,]/).map(x=>x.trim()).filter(Boolean);if(!list.length)return;setBusy(true);await fetch(API+'/api/urls/bulk',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({urls:list})});await fetch(API+'/api/jobs',{method:'POST',headers:{'Content-Type':'application/json'},body:'{}'});setUrls('');setBusy(false);setTimeout(load,700)};
- const sync=async()=>{setBusy(true);await fetch(API+'/api/ga/sync',{method:'POST'});setBusy(false);load()};const open=async(id:number)=>{setSelected(await fetchJson('/api/audit/page/'+id));setTab('page')};const exportCsv=(k:string)=>window.open(API+'/api/audit/export/'+k+'.csv','_blank');
- const nav=[['overview','Overview'],['mapping','Event Mapping'],['pages','Page Audit'],['issues','Issues']];return <div className="app"><aside><div className="brand"><div className="logo">DL</div><div><b>GA Intelligence</b><small>RUNTIME IMPLEMENTATION</small></div></div><nav>{nav.map(([k,v])=><button key={k} className={tab===k?'active':''} onClick={()=>setTab(k)}>{v}</button>)}</nav><div className="side-note"><Tag size={14}/><span>GA4 remains the source of truth. Runtime Data Layer evidence is the implementation layer.</span></div><footer>v0.5.0 • standalone</footer></aside><main><header><div><label>IMPLEMENTATION INTELLIGENCE</label><h1>GA Data Layer Command Center</h1><p>See what the page pushes, what GA receives, how it was triggered, and exactly where the two diverge.</p></div><div className="actions"><button onClick={sync}><RefreshCw size={15}/> Sync GA4</button><button className="primary" onClick={run} disabled={busy}><Play size={15}/> {busy?'Running…':'Run audit'}</button></div></header>{tab==='overview'&&<Overview s={s} urls={urls} setUrls={setUrls} run={run} pages={pages} open={open}/>} {tab==='mapping'&&<Mapping maps={maps}/>} {tab==='pages'&&<Pages pages={pages} open={open}/>} {tab==='issues'&&<Issues s={s}/>} {tab==='page'&&selected&&<PageDetail data={selected} onBack={()=>setTab('pages')}/>}<div className="bottom"><span>Runtime evidence is captured before page JavaScript executes.</span><span>Never stores GA credentials in the browser.</span></div></main></div>}
-function Overview({s,urls,setUrls,run,pages,open}:any){return <><section className="ingest"><div className="ingest-icon"><Layers/></div><div className="ingest-copy"><b>Audit URLs</b><small>Paste URLs or upload them through the CSV API. The crawler instruments dataLayer before site scripts run.</small></div><textarea value={urls} onChange={e=>setUrls(e.target.value)} placeholder="https://example.com/product\nhttps://example.com/checkout"/><button className="primary" onClick={run}>Run</button></section><section className="cards"><Metric icon={<Activity/>} label="URLs" value={s.urls||0}/><Metric icon={<Database/>} label="DATA LAYER EVENTS" value={s.dl_events||0}/><Metric icon={<Radio/>} label="GA NETWORK EVENTS" value={s.ga_observations||0}/><Metric icon={<ShieldAlert/>} label="AVG HEALTH" value={`${s.avg_health||0}%`}/></section><section className="grid two"><div className="panel"><PanelHead label="RECENT PAGES" title="Runtime audit results"/><div className="table">{pages.slice(0,12).map(p=><div className="row clickable" key={p.id} onClick={()=>open(p.id)}><span className="url">{p.url}</span><span>{p.dl_count}</span><span>{p.ga_count}</span><span className={p.health_score<60?'badText':''}>{p.health_score??0}</span><ChevronRight size={15}/></div>)}</div></div><div className="panel"><PanelHead label="CORRELATION" title="Implementation health"/><div className="score"><strong>{s.avg_health||0}</strong><span>Average health</span></div><div className="mini"><Mini n="Matched" v={s.matched||0}/><Mini n="Unmatched" v={s.unmatched||0}/><Mini n="Mismatch" v={s.mismatch||0}/><Mini n="Issues" v={s.issues||0}/></div><div className="exports"><button onClick={()=>location.reload()}><RefreshCw size={14}/> Refresh</button><button onClick={()=>window.open(API+'/api/audit/export/pages.csv','_blank')}><Download size={14}/> Export pages</button></div></div></section></>}
-function Mapping({maps}:any){const[q,setQ]=useState('');const filtered=maps.filter((m:any)=>(m.dl_event_name||'').toLowerCase().includes(q.toLowerCase())||(m.ga_event_name||'').toLowerCase().includes(q.toLowerCase()));return <section className="panel"><PanelHead label="CORRELATION ENGINE" title="Data Layer ↔ GA Event Mapping"/><div className="search"><Search size={15}/><input value={q} onChange={e=>setQ(e.target.value)} placeholder="Filter events…"/></div><div className="table"><div className="row th"><span>Data Layer</span><span>GA Event</span><span>Trigger</span><span>Status</span><span>Confidence</span></div>{filtered.map((m:any,i:number)=><div className="row" key={i}><span>{m.dl_event_name||'—'}</span><span>{m.ga_event_name||'—'}</span><span>{m.trigger_type||'unknown'}</span><span><Badge status={m.status}/></span><span>{Math.round((m.confidence||0)*100)}%</span></div>)}</div></section>}
-function Pages({pages,open}:any){return <section className="panel"><PanelHead label="PAGE AUDIT" title="Implementation coverage by URL"/><div className="table"><div className="row th"><span>URL</span><span>DL</span><span>GA</span><span>Issues</span><span>Health</span></div>{pages.map((p:any)=><div className="row clickable" key={p.id} onClick={()=>open(p.id)}><span className="url">{p.url}</span><span>{p.dl_count}</span><span>{p.ga_count}</span><span>{p.issue_count}</span><span>{p.health_score??0}</span></div>)}</div></section>}
-function Issues({s}:any){return <section className="panel"><PanelHead label="ISSUE ENGINE" title="Implementation findings"/><div className="issue-grid"><Issue t="Data Layer events without GA" v={s.unmatched||0} tone="high"/><Issue t="Parameter mismatches" v={s.mismatch||0} tone="medium"/><Issue t="High severity" v={s.high_issues||0} tone="high"/><Issue t="All issues" v={s.issues||0} tone="neutral"/></div><div className="issue-help"><AlertTriangle size={16}/><span>Each finding is stored with page-level evidence. Open a page to inspect the timeline, parameters, trigger and raw comparison evidence.</span></div></section>}
-function PageDetail({data,onBack}:any){return <div className="detail"><button className="back" onClick={onBack}>← Page audit</button><section className="panel hero"><label>PAGE DETAIL</label><h2>{data.page.url}</h2><div className="detail-metrics"><Metric icon={<Activity/>} label="HEALTH" value={`${data.page.health_score??0}`}/><Metric icon={<Database/>} label="DATA LAYER" value={data.data_layer.length}/><Metric icon={<Radio/>} label="GA OBSERVATIONS" value={data.ga.length}/><Metric icon={<AlertTriangle/>} label="ISSUES" value={data.issues.length}/></div></section><section className="signal-strip">{data.signals.map((x:any)=><div key={x.id}><small>{x.signal_type}</small><b>{x.signal_value}</b></div>)}</section><section className="grid two"><div className="panel"><PanelHead label="RUNTIME TIMELINE" title="What happened on the page"/>{data.timeline.map((x:any,i:number)=><div className="timeline" key={i}><div className="dot"></div><Clock3 size={14}/><div><b>{x.event_name||x.event_type}</b><small>{x.source} · {x.timestamp_ms?Math.round(x.timestamp_ms)+'ms':'—'}</small></div></div>)}</div><div className="panel"><PanelHead label="FINDINGS" title="Why this page needs attention"/>{data.issues.map((x:any)=><div className="finding" key={x.id}><Badge status={x.severity}/><div><b>{x.title}</b><small>{x.issue_code} · {x.description}</small></div></div>)}</div></section><section className="panel"><PanelHead label="EVENT COMPARISON" title="Parameter-level evidence"/>{data.mappings.map((m:any)=><Comparison key={m.id} m={m}/>)}</section></div>}
-function Comparison({m}:any){const d=JSON.parse(m.parameter_diff_json||'{}');return <div className="comparison"><div className="comp-head"><div><b>{m.dl_event_name}</b><span>→ {m.ga_event_name||'No GA event'}</span></div><Badge status={m.status}/></div><div className="comp-grid"><div><small>COMMON</small><p>{(d.common||[]).join(', ')||'None'}</p></div><div><small>MISSING IN GA</small><p className="badText">{(d.missing_in_ga||[]).join(', ')||'None'}</p></div><div><small>MISSING IN DATA LAYER</small><p>{(d.missing_in_data_layer||[]).join(', ')||'None'}</p></div><div><small>VALUE DIFFERENCES</small><p>{(d.different_values||[]).map((x:any)=>x.name).join(', ')||'None'}</p></div></div><small className="reason">{m.reason} · trigger: {m.trigger_type||'unknown'} · Δ {m.time_delta_ms==null?'—':Math.round(m.time_delta_ms)+'ms'}</small></div>}
-function PanelHead({label,title}:any){return <div className="head"><div><label>{label}</label><h2>{title}</h2></div></div>}function Metric({icon,label,value}:any){return <div className="metric"><div className="metric-icon">{icon}</div><span><small>{label}</small><strong>{value}</strong></span></div>}function Mini({n,v}:any){return <div><small>{n}</small><b>{v}</b></div>}function Issue({t,v,tone}:any){return <div className={'issue '+tone}><AlertTriangle size={16}/><div><small>{t}</small><b>{v}</b></div></div>}function Badge({status}:any){const cls=String(status).includes('MATCHED')&&!String(status).includes('MISMATCH')?'ok':String(status).includes('MISMATCH')||status==='MEDIUM'?'warn':'bad';return <span className={'badge '+cls}>{status}</span>}
-createRoot(document.getElementById('root')!).render(<App/>);
+import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
+import { createRoot } from 'react-dom/client';
+import { RefreshCw, Tag } from 'lucide-react';
+import { postJson } from './api';
+import { ErrorBoundary, Loading } from './components/ui';
+import { Overview } from './views/Overview';
+import { Issues, Jobs, Mapping, Pages } from './views/Lists';
+import './styles.css';
+
+// Heavy, less frequently used views are code-split and loaded on demand.
+const PageDetail = lazy(() => import('./views/PageDetail'));
+const Report = lazy(() => import('./views/Report'));
+
+type Route = { view: string; id: number | null };
+const NAV: [string, string][] = [['overview', 'Overview'], ['mapping', 'Event Mapping'], ['pages', 'Page Audit'], ['issues', 'Issues'],
+  ['jobs', 'Jobs'], ['report', 'Report']];
+
+function parseHash(): Route {
+  const m = window.location.hash.replace(/^#/, '').match(/^([a-z]+)(?:-(\d+))?$/);
+  return m ? { view: m[1], id: m[2] ? Number(m[2]) : null } : { view: 'overview', id: null };
+}
+
+function App() {
+  const [route, setRoute] = useState<Route>(parseHash);
+  const [jobId, setJobIdState] = useState<number | null>(() => Number(sessionStorageGet('jobId')) || null);
+  const [syncing, setSyncing] = useState(false);
+  useEffect(() => {
+    const on = () => setRoute(parseHash());
+    window.addEventListener('hashchange', on);
+    return () => window.removeEventListener('hashchange', on);
+  }, []);
+  const go = useCallback((view: string, id?: number | null) => { window.location.hash = id ? `${view}-${id}` : view; }, []);
+  const open = useCallback((id: number) => go('page', id), [go]);
+  const setJobId = useCallback((id: number) => { setJobIdState(id); sessionStorageSet('jobId', String(id)); }, []);
+  const sync = async () => { setSyncing(true); try { await postJson('/api/ga/sync'); } catch { /* shown in GA status */ } setSyncing(false); };
+  const reportJob = route.view === 'report' ? route.id ?? jobId : null;
+
+  return <div className="app">
+    <aside>
+      <div className="brand"><div className="logo">DL</div><div><b>GA Intelligence</b><small>RUNTIME IMPLEMENTATION</small></div></div>
+      <nav aria-label="Main">{NAV.map(([k, v]) => <button key={k} className={route.view === k ? 'active' : ''} onClick={() => go(k)}>{v}</button>)}</nav>
+      <div className="side-note"><Tag size={14} /><span>GA4 remains the source of truth. Runtime Data Layer evidence is the implementation layer.</span></div>
+      <footer>v0.6.0 • standalone</footer>
+    </aside>
+    <main>
+      <header>
+        <div><label>IMPLEMENTATION INTELLIGENCE</label><h1>GA Data Layer Command Center</h1>
+          <p>See what the page pushes, what GA receives, how it was triggered, and exactly where the two diverge.</p></div>
+        <div className="actions"><button onClick={sync} disabled={syncing}><RefreshCw size={15} className={syncing ? 'spin' : ''} /> Sync GA4</button></div>
+      </header>
+      <ErrorBoundary resetKey={route.view + route.id}>
+        <Suspense fallback={<Loading />}>
+          {route.view === 'overview' && <Overview jobId={jobId} setJobId={setJobId} open={open} />}
+          {route.view === 'mapping' && <Mapping />}
+          {route.view === 'pages' && <Pages open={open} />}
+          {route.view === 'issues' && <Issues open={open} />}
+          {route.view === 'jobs' && <Jobs select={id => { setJobId(id); go('overview'); }} />}
+          {route.view === 'report' && <Report jobId={reportJob} open={open} />}
+          {route.view === 'page' && route.id && <PageDetail key={route.id} pageId={route.id} onBack={() => window.history.back()} />}
+        </Suspense>
+      </ErrorBoundary>
+      <div className="bottom"><span>Runtime evidence is captured before page JavaScript executes.</span><span>Never stores GA credentials in the browser.</span></div>
+    </main>
+  </div>;
+}
+
+function sessionStorageGet(k: string) { try { return window.sessionStorage.getItem(k); } catch { return null; } }
+function sessionStorageSet(k: string, v: string) { try { window.sessionStorage.setItem(k, v); } catch { /* private mode */ } }
+
+createRoot(document.getElementById('root')!).render(<React.StrictMode><App /></React.StrictMode>);

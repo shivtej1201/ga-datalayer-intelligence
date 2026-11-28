@@ -20,15 +20,15 @@ class Settings(BaseSettings):
     ga_db_path: str = "./ga_datalayer.db"
     db_busy_timeout_ms: int = 5000
     db_batch_max_pages: int = 25          # pages per write transaction
-    db_flush_interval_ms: int = 250       # max time a result waits before commit
-    db_queue_max: int = 200               # write queue bound -> crawler back-pressure
+    db_flush_interval_ms: int = 0         # optional extra wait to grow batches (0 = pure group commit)
+    db_queue_max: int = 2000              # write queue bound -> crawler back-pressure
     db_read_pool_size: int = 4
 
     # --- Concurrency (US-05) ---
     crawl_concurrency: int = 3            # fixed concurrency when adaptive is off / start value
     adaptive_concurrency: bool = True
     min_concurrency: int = 1
-    max_concurrency: int = 8
+    max_concurrency: int = 0              # 0 = auto: max(4, min(24, 4 x CPU count))
     adapt_interval_ms: int = 2000
     adapt_cpu_high: float = 85.0
     adapt_cpu_low: float = 65.0
@@ -89,7 +89,9 @@ class Settings(BaseSettings):
     # --- Safe interaction probe (US-18) ---
     probe_enabled: bool = True
     max_probes: int = 3
-    probe_wait_ms: int = 350
+    probe_wait_ms: int = 350              # max wait after each probe click
+    probe_settle_ms: int = 150            # ...ends early once DL/GA activity is quiet this long
+    post_probe_quiet_ms: int = 300        # quiet window after the last probe
     probe_allow_cart: bool = True
     max_recorded_probe_candidates: int = 30
 
@@ -117,6 +119,12 @@ class Settings(BaseSettings):
     log_json: bool = True
 
     max_html_chars: int = Field(default=2500000, description="Deprecated; HTML is no longer retained.")
+
+    def effective_max_concurrency(self) -> int:
+        if self.max_concurrency > 0:
+            return self.max_concurrency
+        import os
+        return max(4, min(24, 4 * (os.cpu_count() or 1)))
 
     def effective_observe_min_ms(self) -> int:
         return self.crawl_settle_ms if self.crawl_settle_ms is not None else self.observe_min_ms

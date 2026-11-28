@@ -1,0 +1,124 @@
+{
+  "meta": {
+    "started": "2026-11-28 07:40:36",
+    "host": "Linux-6.18.44-fc-v880-x86_64-with-glibc2.39 \u00b7 4 CPU \u00b7 15.7 GB RAM \u00b7 Python 3.13.18",
+    "opts": ""
+  },
+  "runs": [
+    {
+      "engine": "v0.5",
+      "urls": 100,
+      "total_s": 103.89,
+      "urls_per_sec": 0.963,
+      "url_ms": {
+        "avg": 3116.6,
+        "p50": null,
+        "p95": null,
+        "p99": null
+      },
+      "error_rate": 0.0,
+      "concurrency_final": 3,
+      "evidence": {
+        "dl_events": 600,
+        "ga_events": 0,
+        "issues": 700
+      },
+      "resources": {
+        "cpu_avg_percent": 4.1,
+        "cpu_peak_percent": 15.6,
+        "rss_peak_mb": 1720.0,
+        "rss_avg_mb": 1394.1,
+        "chromium_processes_peak": 18,
+        "cpu_count": 4
+      },
+      "note": "v0.5 records no per-URL timings; avg is derived from total time x concurrency."
+    },
+    {
+      "engine": "v0.6",
+      "urls": 100,
+      "total_s": 42.89,
+      "urls_per_sec": 2.331,
+      "url_ms": {
+        "avg": 2426.9,
+        "p50": 2438.3,
+        "p95": 2466.9,
+        "p99": 2476.8
+      },
+      "error_rate": 0.0,
+      "browser_crashes": 0,
+      "browser_launches": 1,
+      "db_write_per_page_ms": {
+        "count": 82,
+        "avg": 3.16,
+        "p50": 2.43,
+        "p95": 5.99,
+        "p99": 15.92,
+        "max": 18.34
+      },
+      "db_write_batch_ms": {
+        "count": 133,
+        "avg": 2.51,
+        "p50": 2.13,
+        "p95": 5.38,
+        "p99": 15.16,
+        "max": 18.34
+      },
+      "stages": {
+        "stage_analysis_ms": 2.32,
+        "stage_context_ms": 6.65,
+        "stage_dl_capture_ms": 1280.18,
+        "stage_extraction_ms": 1282.01,
+        "stage_ga_capture_ms": 1.57,
+        "stage_navigation_ms": 65.47,
+        "stage_page_ms": 32.62,
+        "stage_probe_ms": 1036.22
+      },
+      "concurrency_final": 8,
+      "concurrency_history": [
+        {
+          "ts": 1795851743.3266675,
+          "from": 3,
+          "to": 4,
+          "reason": "increase: stable (cpu 14%, mem 4%)"
+        },
+        {
+          "ts": 1795851745.3296604,
+          "from": 4,
+          "to": 5,
+          "reason": "increase: stable (cpu 14%, mem 5%)"
+        },
+        {
+          "ts": 1795851747.3330343,
+          "from": 5,
+          "to": 6,
+          "reason": "increase: stable (cpu 16%, mem 5%)"
+        },
+        {
+          "ts": 1795851749.337529,
+          "from": 6,
+          "to": 7,
+          "reason": "increase: stable (cpu 20%, mem 5%)"
+        },
+        {
+          "ts": 1795851753.348578,
+          "from": 7,
+          "to": 8,
+          "reason": "increase: stable (cpu 21%, mem 6%)"
+        }
+      ],
+      "evidence": {
+        "dl_events": 600,
+        "ga_events": 400,
+        "issues": 240
+      },
+      "resources": {
+        "cpu_avg_percent": 9.8,
+        "cpu_peak_percent": 26.4,
+        "rss_peak_mb": 1442.9,
+        "rss_avg_mb": 1160.5,
+        "chromium_processes_peak": 13,
+        "cpu_count": 4
+      }
+    }
+  ]
+}

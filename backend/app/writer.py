@@ -88,6 +88,15 @@ class DBWriter:
         metrics.gauge("db_queue_depth", self._queue.qsize())
         return await fut
 
+    def call_nowait(self, fn: Callable[[Any], Any]) -> asyncio.Future:
+        """Enqueue ``fn`` without waiting for its commit (FIFO: it still precedes later items)."""
+        fut = asyncio.get_running_loop().create_future()
+        try:
+            self._queue.put_nowait(("call", fn, fut))
+        except asyncio.QueueFull:  # writer far behind: fall back to an ordered blocking put
+            asyncio.ensure_future(self._queue.put(("call", fn, fut)))
+        return fut
+
     async def call(self, fn: Callable[[Any], Any]) -> Any:
         """Run ``fn(conn)`` inside the writer's next transaction."""
         fut = asyncio.get_running_loop().create_future()
@@ -103,15 +112,12 @@ class DBWriter:
             if item is None:
                 break
             batch = [item]
-            deadline = loop.time() + settings.db_flush_interval_ms / 1000
-            while len(batch) < settings.db_batch_max_pages:
-                timeout = deadline - loop.time()
-                if timeout <= 0:
-                    break
-                try:
-                    nxt = await asyncio.wait_for(self._queue.get(), timeout)
-                except asyncio.TimeoutError:
-                    break
+            # Group commit: take everything that queued up while the previous transaction ran.
+            # No artificial wait - under load the queue fills by itself; when idle, latency stays ~0.
+            if settings.db_flush_interval_ms > 0:
+                await asyncio.sleep(settings.db_flush_interval_ms / 1000)
+            while len(batch) < settings.db_batch_max_pages and not self._queue.empty():
+                nxt = self._queue.get_nowait()
                 if nxt is None:
                     stopping = True
                     break
