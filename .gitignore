@@ -13,3 +13,5 @@ bench/results/*.tmp
 test-results/
 playwright-report/
 dist-e2e/
+*.zip
+*.bundle
