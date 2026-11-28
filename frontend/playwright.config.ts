@@ -21,7 +21,7 @@ export default defineConfig({
       command: `${py} -m uvicorn app.main:app --port ${API_PORT} --app-dir ../backend`,
       url: `http://127.0.0.1:${API_PORT}/health`, reuseExistingServer: false, timeout: 60_000,
       // The e2e site runs on localhost, so private targets are allowed for this test server only.
-      env: { GA_DB_PATH: join(dbDir, 'e2e.db'), ALLOW_PRIVATE_TARGETS: 'true', LOG_LEVEL: 'WARNING',
+      env: { GA_DB_PATH: join(dbDir, 'e2e.db'), SECRETS_DIR: join(dbDir, 'secrets'), ALLOW_PRIVATE_TARGETS: 'true', LOG_LEVEL: 'WARNING',
              CORS_ORIGINS: `http://127.0.0.1:${UI_PORT},http://localhost:${UI_PORT}` },
     },
     // Production build pointed at the test API (VITE_API_URL is baked in at build time), served by vite preview.

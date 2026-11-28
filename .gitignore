@@ -15,3 +15,5 @@ playwright-report/
 dist-e2e/
 *.zip
 *.bundle
+secrets/
+backend/secrets/

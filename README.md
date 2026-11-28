@@ -67,8 +67,21 @@ environment variable. The important groups: stage timeouts (`CRAWL_TIMEOUT_MS`, 
 (`URL_TRAILING_SLASH=strip|keep|add`, `URL_SORT_QUERY`, `URL_STRIP_TRACKING_PARAMS`) and security
 (`REDACT_SENSITIVE_VALUES`, `ALLOW_PRIVATE_TARGETS` — dev only, `ALLOWED_PORTS`).
 
-GA4 Data API credentials (`GA_CREDENTIALS_JSON` or `GOOGLE_APPLICATION_CREDENTIALS` + `GA_PROPERTY_ID`) stay
-server-side; `/api/ga/status` only ever returns `{"configured": bool}`.
+### GA4 / GA360 keys
+
+Open **GA settings** in the dashboard header (or "GA4 / GA360 settings" in the sidebar):
+
+1. In Google Cloud, enable the **Google Analytics Data API**, create a service account and download a JSON key
+   (IAM › Service accounts › Keys).
+2. In GA Admin › **Property access management**, add the service account's email as **Viewer**.
+3. In the window, enter the numeric **Property ID** (GA Admin › Property settings — not the `G-XXXX` Measurement
+   ID; GA360 properties use the same ID), upload the key file, **Save**, then **Test connection**.
+
+Keys are stored only on the API server in `backend/secrets/` (git-ignored, owner-only permissions; override with
+`SECRETS_DIR`). They are never returned to the browser: the API exposes a masked summary only. Because the app has
+no login yet, keys can be saved/removed only from the machine running the API (`ALLOW_REMOTE_CONFIG=true` to
+override behind an authenticated proxy). Without a dashboard-saved key, `.env` values (`GA_PROPERTY_ID` +
+`GA_CREDENTIALS_JSON` or `GOOGLE_APPLICATION_CREDENTIALS`) are used.
 
 ## Tests
 

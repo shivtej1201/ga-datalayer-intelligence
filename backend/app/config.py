@@ -109,7 +109,9 @@ class Settings(BaseSettings):
 
     # --- Security (US-10 / US-37 / US-38) ---
     redact_sensitive_values: bool = True
-    allow_private_targets: bool = False   # only for controlled local development / tests
+    allow_private_targets: bool = False
+    secrets_dir: str = "./secrets"        # GA keys saved from the dashboard (git-ignored, owner-only perms)
+    allow_remote_config: bool = False     # only loopback clients may save/remove GA keys unless enabled   # only for controlled local development / tests
     allowed_ports: str = ""               # comma separated; empty = any
     ssrf_check_redirects: bool = True
     cors_origins: str = "http://localhost:5173,http://127.0.0.1:5173"

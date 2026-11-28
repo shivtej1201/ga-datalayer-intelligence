@@ -21,6 +21,7 @@ settings.allow_private_targets = True
 settings.retry_backoff_base_ms = 50
 settings.retry_backoff_max_ms = 200
 settings.log_level = "WARNING"
+settings.secrets_dir = str(Path(_TMP) / "secrets")  # never touch a developer's real GA keys
 
 from app import db as dbmod  # noqa: E402
 from fixture_server import FixtureServer  # noqa: E402

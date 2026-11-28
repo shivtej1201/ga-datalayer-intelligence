@@ -1,7 +1,8 @@
 import React, { Suspense, lazy, useCallback, useEffect, useState } from 'react';
 import { createRoot } from 'react-dom/client';
-import { RefreshCw, Tag } from 'lucide-react';
-import { postJson } from './api';
+import { RefreshCw, Settings, Tag } from 'lucide-react';
+import { getJson, postJson } from './api';
+import { GASettings } from './components/GASettings';
 import { ErrorBoundary, Loading } from './components/ui';
 import { Overview } from './views/Overview';
 import { Issues, Jobs, Mapping, Pages } from './views/Lists';
@@ -24,6 +25,11 @@ function App() {
   const [route, setRoute] = useState<Route>(parseHash);
   const [jobId, setJobIdState] = useState<number | null>(() => Number(sessionStorageGet('jobId')) || null);
   const [syncing, setSyncing] = useState(false);
+  const [showSettings, setShowSettings] = useState(false);
+  const [gaConfigured, setGaConfigured] = useState<boolean | null>(null);
+  const refreshGa = useCallback(() => { getJson('/api/ga/status').then(r => setGaConfigured(r.configured)).catch(() => setGaConfigured(null)); }, []);
+  useEffect(refreshGa, [refreshGa]);
+  const closeSettings = useCallback(() => { setShowSettings(false); refreshGa(); }, [refreshGa]);
   useEffect(() => {
     const on = () => setRoute(parseHash());
     window.addEventListener('hashchange', on);
@@ -38,7 +44,8 @@ function App() {
   return <div className="app">
     <aside>
       <div className="brand"><div className="logo">DL</div><div><b>GA Intelligence</b><small>RUNTIME IMPLEMENTATION</small></div></div>
-      <nav aria-label="Main">{NAV.map(([k, v]) => <button key={k} className={route.view === k ? 'active' : ''} onClick={() => go(k)}>{v}</button>)}</nav>
+      <nav aria-label="Main">{NAV.map(([k, v]) => <button key={k} className={route.view === k ? 'active' : ''} onClick={() => go(k)}>{v}</button>)}
+        <button onClick={() => setShowSettings(true)}><Settings size={14} /> GA4 / GA360 settings</button></nav>
       <div className="side-note"><Tag size={14} /><span>GA4 remains the source of truth. Runtime Data Layer evidence is the implementation layer.</span></div>
       <footer>v0.6.0 • standalone</footer>
     </aside>
@@ -46,7 +53,10 @@ function App() {
       <header>
         <div><label>IMPLEMENTATION INTELLIGENCE</label><h1>GA Data Layer Command Center</h1>
           <p>See what the page pushes, what GA receives, how it was triggered, and exactly where the two diverge.</p></div>
-        <div className="actions"><button onClick={sync} disabled={syncing}><RefreshCw size={15} className={syncing ? 'spin' : ''} /> Sync GA4</button></div>
+        <div className="actions">
+          <button onClick={() => setShowSettings(true)} data-testid="open-ga-settings">
+            <span className={'dot-status ' + (gaConfigured ? 'on' : 'off')} aria-hidden /> <Settings size={15} /> GA settings</button>
+          <button onClick={sync} disabled={syncing || !gaConfigured} title={gaConfigured ? '' : 'Configure GA4 keys first'}><RefreshCw size={15} className={syncing ? 'spin' : ''} /> Sync GA4</button></div>
       </header>
       <ErrorBoundary resetKey={route.view + route.id}>
         <Suspense fallback={<Loading />}>
@@ -59,6 +69,7 @@ function App() {
           {route.view === 'page' && route.id && <PageDetail key={route.id} pageId={route.id} onBack={() => window.history.back()} />}
         </Suspense>
       </ErrorBoundary>
+      {showSettings && <GASettings onClose={closeSettings} />}
       <div className="bottom"><span>Runtime evidence is captured before page JavaScript executes.</span><span>Never stores GA credentials in the browser.</span></div>
     </main>
   </div>;

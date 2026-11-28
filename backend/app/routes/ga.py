@@ -1,18 +1,66 @@
 import asyncio
 
-from fastapi import APIRouter, Depends
+from fastapi import APIRouter, Depends, HTTPException, Request
+from pydantic import BaseModel, Field
 
 from .. import db as dbmod
+from .. import ga_config
+from ..config import settings
 from ..ga_adapter import GA4Adapter
 from .common import Page, Where, paged
 
 router = APIRouter()
 
 
+class GAConfigBody(BaseModel):
+    property_id: str = Field(min_length=1, max_length=40)
+    # Omit to keep the key already saved (e.g. when only changing the property).
+    credentials_json: str | None = Field(default=None, max_length=20000)
+
+
+def _local_only(request: Request) -> None:
+    """The app has no login yet, so keys may only be changed from the machine running the API."""
+    host = request.client.host if request.client else ""
+    if not settings.allow_remote_config and host not in ("127.0.0.1", "::1", "localhost"):
+        raise HTTPException(403, "GA keys can only be changed from the machine running the API "
+                                 "(set ALLOW_REMOTE_CONFIG=true behind an authenticated proxy to override).")
+
+
 @router.get("/status")
 async def status():
-    # Only a boolean is exposed: credentials and property details never leave the server (US-37).
+    # Only a boolean: credentials and property details never leave the server via this endpoint (US-37).
     return {"configured": GA4Adapter().configured()}
+
+
+@router.get("/config")
+async def get_config():
+    return ga_config.public_view(ga_config.load())
+
+
+@router.put("/config")
+async def put_config(body: GAConfigBody, request: Request):
+    _local_only(request)
+    try:
+        cfg = await asyncio.to_thread(ga_config.save, body.property_id, body.credentials_json)
+    except ga_config.GAConfigError as exc:
+        raise HTTPException(422, str(exc))
+    return ga_config.public_view(cfg)
+
+
+@router.delete("/config")
+async def delete_config(request: Request):
+    _local_only(request)
+    return ga_config.public_view(await asyncio.to_thread(ga_config.clear))
+
+
+@router.post("/test")
+async def test_connection(request: Request):
+    _local_only(request)
+    adapter = GA4Adapter()
+    try:
+        return await asyncio.wait_for(asyncio.to_thread(adapter.test_connection), 45)
+    except asyncio.TimeoutError:
+        return {"ok": False, "error": "Timed out talking to the Google Analytics Data API."}
 
 
 @router.post("/sync")

@@ -21,7 +21,7 @@ export const Metric = memo(function Metric({ icon, label, value, hint }: { icon:
 
 export const Mini = ({ n, v }: { n: string; v: ReactNode }) => <div><small>{n}</small><b>{v}</b></div>;
 
-const OK = new Set(['MATCHED', 'COMMON', 'COMPLETED', 'DETECTED', 'VALID', 'CLICKED', 'INFO', 'RUNNING']);
+const OK = new Set(['SAVED', 'FROM .ENV', 'MATCHED', 'COMMON', 'COMPLETED', 'DETECTED', 'VALID', 'CLICKED', 'INFO', 'RUNNING']);
 const WARN = new Set(['PARAMETER_MISMATCH', 'TYPE_MISMATCH', 'MEDIUM', 'LOW', 'UNCERTAIN', 'PARTIAL', 'PAUSED', 'INCONCLUSIVE',
   'WARN', 'SKIPPED', 'QUEUED', 'STARTING', 'MISSING_IN_DATA_LAYER', 'CANCELLED']);
 

@@ -103,3 +103,30 @@ test('error state is shown when the API is unreachable', async ({ page }) => {
   await page.goto('/');
   await expect(page.getByRole('alert').first()).toBeVisible();
 });
+
+test('GA4 / GA360 settings window: validate, save (masked), remove', async ({ page }) => {
+  const key = { type: 'service_account', project_id: 'acme-analytics', private_key_id: 'abcdef0123456789wxyz',
+    private_key: '-----BEGIN PRIVATE KEY-----\nMIIEfake\n-----END PRIVATE KEY-----\n',
+    client_email: 'ga-reader@acme-analytics.iam.gserviceaccount.com' };
+  await page.goto('/');
+  await page.getByTestId('open-ga-settings').click();
+  const dlg = page.getByRole('dialog', { name: 'GA4 / GA360 Data API' });
+  await expect(dlg.getByTestId('ga-status')).toContainText('Not configured');
+  await dlg.getByLabel('GA4 Property ID').fill('G-ABC12345');
+  await dlg.getByLabel('Service account key JSON').fill(JSON.stringify(key));
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(dlg.getByTestId('ga-msg')).toContainText('numeric GA4 property ID');
+  await dlg.getByLabel('GA4 Property ID').fill('123456789');
+  await dlg.getByTestId('ga-key-file').setInputFiles({ name: 'key.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(key)) });
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(dlg.getByTestId('ga-status')).toContainText('Property 123456789');
+  await expect(dlg.getByTestId('ga-status')).toContainText('ga-…@acme-analytics.iam.gserviceaccount.com');
+  await expect(dlg.getByTestId('ga-status')).toContainText('key …wxyz');
+  await expect(dlg.getByLabel('Service account key JSON')).toHaveValue('');           // key not kept in the browser
+  expect(await page.content()).not.toContain('BEGIN PRIVATE KEY');
+  page.once('dialog', d => d.accept());
+  await dlg.getByRole('button', { name: 'Remove' }).click();
+  await expect(dlg.getByTestId('ga-status')).toContainText('Not configured');
+  await page.keyboard.press('Escape');
+  await expect(dlg).toBeHidden();
+});
