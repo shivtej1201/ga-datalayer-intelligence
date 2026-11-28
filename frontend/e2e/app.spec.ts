@@ -110,7 +110,7 @@ test('GA4 / GA360 settings window: validate, save (masked), remove', async ({ pa
     client_email: 'ga-reader@acme-analytics.iam.gserviceaccount.com' };
   await page.goto('/');
   await page.getByTestId('open-ga-settings').click();
-  const dlg = page.getByRole('dialog', { name: 'GA4 / GA360 Data API' });
+  const dlg = page.getByRole('dialog', { name: 'GA4 / GA360 settings' });
   await expect(dlg.getByTestId('ga-status')).toContainText('Not configured');
   await dlg.getByLabel('GA4 Property ID').fill('G-ABC12345');
   await dlg.getByLabel('Service account key JSON').fill(JSON.stringify(key));
@@ -123,9 +123,18 @@ test('GA4 / GA360 settings window: validate, save (masked), remove', async ({ pa
   await expect(dlg.getByTestId('ga-status')).toContainText('ga-…@acme-analytics.iam.gserviceaccount.com');
   await expect(dlg.getByTestId('ga-status')).toContainText('key …wxyz');
   await expect(dlg.getByLabel('Service account key JSON')).toHaveValue('');           // key not kept in the browser
+  await dlg.getByLabel('Measurement ID', { exact: true }).fill('UA-1234-1');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(dlg.getByTestId('ga-msg')).toContainText('G-XXXXXXXXXX');
+  await dlg.getByLabel('Measurement ID', { exact: true }).fill('g-abc1234567');
+  await dlg.getByLabel('API secret', { exact: true }).fill('AbCdEf123_secret-XYZ9');
+  await dlg.getByRole('button', { name: 'Save' }).click();
+  await expect(dlg.getByTestId('ga-status')).toContainText('Measurement ID G-ABC1234567 · API secret ••••XYZ9');
+  await expect(dlg.getByLabel('API secret', { exact: true })).toHaveValue('');
+  expect(await page.content()).not.toContain('AbCdEf123_secret');
   expect(await page.content()).not.toContain('BEGIN PRIVATE KEY');
   page.once('dialog', d => d.accept());
-  await dlg.getByRole('button', { name: 'Remove' }).click();
+  await dlg.getByRole('button', { name: 'Remove', exact: true }).click();
   await expect(dlg.getByTestId('ga-status')).toContainText('Not configured');
   await page.keyboard.press('Escape');
   await expect(dlg).toBeHidden();

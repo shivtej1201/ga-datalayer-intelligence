@@ -77,11 +77,18 @@ Open **GA settings** in the dashboard header (or "GA4 / GA360 settings" in the s
 3. In the window, enter the numeric **Property ID** (GA Admin › Property settings — not the `G-XXXX` Measurement
    ID; GA360 properties use the same ID), upload the key file, **Save**, then **Test connection**.
 
+The same window also takes the stream's **Measurement ID** (`G-XXXX`, GA Admin › Data streams) and a
+**Measurement Protocol API secret** (Data streams › your stream › Measurement Protocol API secrets):
+
+* The Measurement ID becomes the *expected* property for audits: pages tagged only with other G- IDs get
+  `MEASUREMENT_ID_MISMATCH` (HIGH), pages that also send hits to an extra property get `UNEXPECTED_MEASUREMENT_ID` (LOW).
+* The API secret is stored for Measurement Protocol use. No current feature sends data to GA, so it is not used yet.
+
 Keys are stored only on the API server in `backend/secrets/` (git-ignored, owner-only permissions; override with
 `SECRETS_DIR`). They are never returned to the browser: the API exposes a masked summary only. Because the app has
 no login yet, keys can be saved/removed only from the machine running the API (`ALLOW_REMOTE_CONFIG=true` to
 override behind an authenticated proxy). Without a dashboard-saved key, `.env` values (`GA_PROPERTY_ID` +
-`GA_CREDENTIALS_JSON` or `GOOGLE_APPLICATION_CREDENTIALS`) are used.
+`GA_CREDENTIALS_JSON` or `GOOGLE_APPLICATION_CREDENTIALS`, `GA_MEASUREMENT_ID`, `GA_API_SECRET`) are used.
 
 ## Tests
 

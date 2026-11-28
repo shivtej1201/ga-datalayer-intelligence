@@ -24,6 +24,7 @@ from .config import settings
 
 KEY_FILE = "ga_service_account.json"
 META_FILE = "ga_config.json"
+MP_FILE = "ga_measurement_protocol.json"   # Measurement Protocol API secret (owner-only, never returned)
 REQUIRED_KEY_FIELDS = ("type", "project_id", "private_key_id", "private_key", "client_email")
 
 
@@ -38,10 +39,17 @@ class GAConfig:
     credentials_path: str = ""
     source: str = "none"          # "dashboard" | "env" | "none"
     updated_at: str | None = None
+    measurement_id: str = ""      # expected G-XXXX for audits (not a secret)
+    api_secret: str = ""          # Measurement Protocol API secret (secret: never leaves the server)
 
     @property
     def configured(self) -> bool:
+        """Data API access (property + service-account key)."""
         return bool(self.property_id and (self.credentials_info or self.credentials_path))
+
+    @property
+    def measurement_protocol_configured(self) -> bool:
+        return bool(self.measurement_id and self.api_secret)
 
 
 def secrets_dir() -> Path:
@@ -57,6 +65,21 @@ def normalize_property_id(value: str) -> str:
     if not re.fullmatch(r"\d{5,15}", v):
         raise GAConfigError("Property ID must be the numeric GA4 property ID (e.g. 123456789), found in "
                             "GA Admin > Property settings. It is not the G-XXXX Measurement ID.")
+    return v
+
+
+def normalize_measurement_id(value: str) -> str:
+    v = (value or "").strip().upper()
+    if not re.fullmatch(r"G-[A-Z0-9]{4,12}", v):
+        raise GAConfigError("Measurement ID must look like G-XXXXXXXXXX (GA Admin > Data streams > your web stream).")
+    return v
+
+
+def validate_api_secret(value: str) -> str:
+    v = (value or "").strip()
+    if not re.fullmatch(r"[A-Za-z0-9_-]{8,100}", v):
+        raise GAConfigError("API secret should be the value shown in GA Admin > Data streams > your stream > "
+                            "Measurement Protocol API secrets (letters, digits, '-' and '_').")
     return v
 
 
@@ -105,49 +128,101 @@ def _write_private(path: Path, data: str) -> None:
         raise
 
 
+def _read_json(p: Path) -> dict | None:
+    try:
+        return json.loads(p.read_text(encoding="utf-8")) if p.exists() else None
+    except (OSError, json.JSONDecodeError):
+        return None
+
+
 def load() -> GAConfig:
+    """Dashboard-saved values win field by field; ``.env`` fills whatever was not saved."""
     d = secrets_dir()
-    meta_p, key_p = d / META_FILE, d / KEY_FILE
-    if meta_p.exists():
-        try:
-            meta = json.loads(meta_p.read_text(encoding="utf-8"))
-            info = json.loads(key_p.read_text(encoding="utf-8")) if key_p.exists() else None
-            return GAConfig(meta.get("property_id", ""), info, "", "dashboard", meta.get("updated_at"))
-        except (OSError, json.JSONDecodeError):
-            pass
-    info = None
+    meta = _read_json(d / META_FILE)
+    info = _read_json(d / KEY_FILE)
+    mp = _read_json(d / MP_FILE) or {}
+    env_info = None
     if settings.ga_credentials_json:
         try:
-            info = json.loads(settings.ga_credentials_json)
+            env_info = json.loads(settings.ga_credentials_json)
         except json.JSONDecodeError:
-            info = None
-    cfg = GAConfig(settings.ga_property_id or "", info, settings.google_application_credentials or "", "env")
-    if not (cfg.property_id or cfg.credentials_info or cfg.credentials_path):
+            env_info = None
+    m = meta or {}
+    cfg = GAConfig(
+        property_id=m.get("property_id") or settings.ga_property_id or "",
+        credentials_info=info if info is not None else env_info,
+        credentials_path="" if info is not None else (settings.google_application_credentials or ""),
+        source="dashboard" if (meta is not None or info is not None or mp) else "env",
+        updated_at=m.get("updated_at"),
+        measurement_id=m.get("measurement_id") or settings.ga_measurement_id or "",
+        api_secret=mp.get("api_secret") or settings.ga_api_secret or "",
+    )
+    if cfg.source == "env" and not (cfg.property_id or cfg.credentials_info or cfg.credentials_path or cfg.measurement_id
+                                    or cfg.api_secret):
         cfg.source = "none"
     return cfg
 
 
-def save(property_id: str, credentials_json: str | None) -> GAConfig:
-    pid = normalize_property_id(property_id)
+def save(property_id: str | None = None, credentials_json: str | None = None, measurement_id: str | None = None,
+         api_secret: str | None = None, clear_api_secret: bool = False) -> GAConfig:
+    """Partial update: ``None`` keeps the saved value. ``measurement_id=""`` clears it."""
     d = secrets_dir()
-    if credentials_json and credentials_json.strip():
-        info = parse_service_account(credentials_json)
+    meta = _read_json(d / META_FILE) or {}
+    changed = False
+    has_key = bool(credentials_json and credentials_json.strip())
+    if property_id is not None and property_id.strip():
+        meta["property_id"] = normalize_property_id(property_id)
+        if not has_key and not (d / KEY_FILE).exists():
+            raise GAConfigError("Upload or paste a service-account key (no key has been saved yet).")
+        changed = True
+    elif has_key and not meta.get("property_id"):
+        raise GAConfigError("Enter the GA4 Property ID this service-account key should read.")
+    if measurement_id is not None:
+        meta["measurement_id"] = normalize_measurement_id(measurement_id) if measurement_id.strip() else ""
+        changed = True
+    secret = validate_api_secret(api_secret) if api_secret and api_secret.strip() else None
+    if not (changed or has_key or secret or clear_api_secret):
+        raise GAConfigError("Nothing to save.")
+    # validate everything before writing anything
+    info = parse_service_account(credentials_json) if has_key else None
+    if info is not None:
         _write_private(d / KEY_FILE, json.dumps(info))
-    elif not (d / KEY_FILE).exists():
-        raise GAConfigError("Upload or paste a service-account key (no key has been saved yet).")
-    meta = {"property_id": pid, "updated_at": time.strftime("%Y-%m-%dT%H:%M:%S%z")}
+    if secret:
+        _write_private(d / MP_FILE, json.dumps({"api_secret": secret}))
+    elif clear_api_secret:
+        try:
+            (d / MP_FILE).unlink()
+        except FileNotFoundError:
+            pass
+    meta["updated_at"] = time.strftime("%Y-%m-%dT%H:%M:%S%z")
     _write_private(d / META_FILE, json.dumps(meta))
     return load()
 
 
 def clear() -> GAConfig:
     d = secrets_dir()
-    for name in (KEY_FILE, META_FILE):
+    for name in (KEY_FILE, META_FILE, MP_FILE):
         try:
             (d / name).unlink()
         except FileNotFoundError:
             pass
     return load()
+
+
+_EXPECTED_CACHE: tuple[float, str] | None = None
+
+
+def expected_measurement_id() -> str:
+    """Expected G-ID for audits, cached on the config file's mtime (read once per job, not per page)."""
+    global _EXPECTED_CACHE
+    p = secrets_dir() / META_FILE
+    try:
+        mtime = p.stat().st_mtime
+    except OSError:
+        mtime = -1.0
+    if _EXPECTED_CACHE is None or _EXPECTED_CACHE[0] != mtime:
+        _EXPECTED_CACHE = (mtime, load().measurement_id)
+    return _EXPECTED_CACHE[1]
 
 
 def _mask_email(email: str) -> str:
@@ -156,7 +231,7 @@ def _mask_email(email: str) -> str:
 
 
 def public_view(cfg: GAConfig) -> dict[str, Any]:
-    """The only representation that leaves the server: no private key, no key file contents."""
+    """The only representation that leaves the server: no private key, no key file, no API secret."""
     info = cfg.credentials_info or {}
     return {
         "configured": cfg.configured,
@@ -167,5 +242,9 @@ def public_view(cfg: GAConfig) -> dict[str, Any]:
         "project_id": info.get("project_id"),
         "key_id_suffix": str(info.get("private_key_id", ""))[-4:] or None,
         "updated_at": cfg.updated_at,
+        "measurement_id": cfg.measurement_id or None,
+        "api_secret_set": bool(cfg.api_secret),
+        "api_secret_suffix": cfg.api_secret[-4:] if len(cfg.api_secret) >= 12 else None,
+        "measurement_protocol_configured": cfg.measurement_protocol_configured,
         "editable": True,
     }

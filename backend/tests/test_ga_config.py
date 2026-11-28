@@ -86,3 +86,64 @@ def test_error_messages_are_actionable():
     PermissionDenied = type("PermissionDenied", (Exception,), {})
     assert "Property access management" in a._explain(PermissionDenied("403")) and KEY["client_email"] in a._explain(PermissionDenied())
     assert "not found" in a._explain(type("NotFound", (Exception,), {})())
+
+
+SECRET = "AbCdEf123_secret-XYZ9"
+
+
+async def test_measurement_id_and_api_secret_saved_masked(client):
+    r = await client.put("/api/ga/config", json={"measurement_id": "g-abc1234567", "api_secret": SECRET})
+    assert r.status_code == 200, r.text
+    v = r.json()
+    assert v["measurement_id"] == "G-ABC1234567" and v["api_secret_set"] and v["api_secret_suffix"] == "XYZ9"
+    assert v["measurement_protocol_configured"] and v["configured"] is False     # Data API still needs property + key
+    for path in ("/api/ga/config", "/api/ga/status", "/api/system/config"):
+        assert SECRET not in (await client.get(path)).text, path
+    assert json.loads((ga_config.secrets_dir() / ga_config.MP_FILE).read_text())["api_secret"] == SECRET
+    # partial update keeps the secret; adding the Data API pair leaves MP fields intact
+    v = (await client.put("/api/ga/config", json={"property_id": "123456789", "credentials_json": json.dumps(KEY)})).json()
+    assert v["configured"] and v["api_secret_set"] and v["measurement_id"] == "G-ABC1234567"
+    v = (await client.put("/api/ga/config", json={"measurement_id": "", "clear_api_secret": True})).json()
+    assert v["measurement_id"] is None and v["api_secret_set"] is False and v["configured"]
+
+
+@pytest.mark.parametrize("body,needle", [
+    ({"measurement_id": "UA-12345-1"}, "G-XXXXXXXXXX"),
+    ({"measurement_id": "123456789"}, "G-XXXXXXXXXX"),
+    ({"api_secret": "has spaces in it"}, "Measurement Protocol API secrets"),
+    ({"api_secret": "short"}, "Measurement Protocol API secrets"),
+    ({}, "Nothing to save"),
+    ({"credentials_json": json.dumps(KEY)}, "Enter the GA4 Property ID"),
+])
+async def test_mp_validation(client, body, needle):
+    r = await client.put("/api/ga/config", json=body)
+    assert r.status_code == 422 and needle in r.text, r.text
+
+
+async def test_remove_clears_measurement_protocol(client):
+    await client.put("/api/ga/config", json={"measurement_id": "G-ABC1234567", "api_secret": SECRET})
+    v = (await client.delete("/api/ga/config")).json()
+    assert v["measurement_id"] is None and not v["api_secret_set"]
+    assert not (ga_config.secrets_dir() / ga_config.MP_FILE).exists()
+
+
+def _raw(mids_on_network, expected):
+    ga = [{"url": f"https://x/g/collect?v=2&tid={m}&_s={i}&en=page_view", "body": None, "method": "GET", "resource_type": "ping",
+           "timestamp_ms": 1000.0 + i, "status": 204} for i, m in enumerate(mids_on_network)]
+    return {"url": "https://x/", "status_code": 200, "snapshot": {"pushes": [], "gtag": [], "interactions": [], "signals": {}},
+            "ga_requests": ga, "tag_requests": [], "probes": [], "expected_measurement_id": expected}
+
+
+@pytest.mark.parametrize("network,expected,code", [
+    (["G-OTHER0001"], "G-EXPECTED1", "MEASUREMENT_ID_MISMATCH"),
+    (["G-EXPECTED1", "G-STAGING01"], "G-EXPECTED1", "UNEXPECTED_MEASUREMENT_ID"),
+])
+def test_expected_measurement_id_audit(network, expected, code):
+    from app.analysis import analyze_page
+    from app.config import settings
+    codes = {i["issue_code"] for i in analyze_page(_raw(network, expected), settings)["issues"]}
+    assert code in codes
+    ok = {i["issue_code"] for i in analyze_page(_raw([expected], expected), settings)["issues"]}
+    assert not ok & {"MEASUREMENT_ID_MISMATCH", "UNEXPECTED_MEASUREMENT_ID"}
+    none = {i["issue_code"] for i in analyze_page(_raw(network, ""), settings)["issues"]}
+    assert not none & {"MEASUREMENT_ID_MISMATCH", "UNEXPECTED_MEASUREMENT_ID"}   # no expectation set -> no check

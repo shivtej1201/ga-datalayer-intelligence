@@ -57,3 +57,6 @@ code,.json{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:10p
 .modal-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:6px}
 .fine{color:#5d6b80;font-size:10px;margin:12px 0 0;line-height:1.5}
 .dot-status{display:inline-block;width:7px;height:7px;border-radius:50%;background:#e58a8a}.dot-status.on{background:#62c79a}
+.section-title{font-size:11px;letter-spacing:1.2px;text-transform:uppercase;color:#68809e;margin:18px 0 10px;border-top:1px solid #1b2637;padding-top:14px}
+.two-fields{display:grid;grid-template-columns:1fr 1fr;gap:12px}.secret-row{display:flex;gap:6px}.secret-row input{flex:1;min-width:0}
+@media(max-width:620px){.two-fields{grid-template-columns:1fr}}

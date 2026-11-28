@@ -13,9 +13,12 @@ router = APIRouter()
 
 
 class GAConfigBody(BaseModel):
-    property_id: str = Field(min_length=1, max_length=40)
-    # Omit to keep the key already saved (e.g. when only changing the property).
+    """Partial update: omitted fields keep their saved value."""
+    property_id: str | None = Field(default=None, max_length=40)
     credentials_json: str | None = Field(default=None, max_length=20000)
+    measurement_id: str | None = Field(default=None, max_length=20)     # "" clears it
+    api_secret: str | None = Field(default=None, max_length=120)
+    clear_api_secret: bool = False
 
 
 def _local_only(request: Request) -> None:
@@ -41,7 +44,8 @@ async def get_config():
 async def put_config(body: GAConfigBody, request: Request):
     _local_only(request)
     try:
-        cfg = await asyncio.to_thread(ga_config.save, body.property_id, body.credentials_json)
+        cfg = await asyncio.to_thread(ga_config.save, body.property_id, body.credentials_json, body.measurement_id,
+                                      body.api_secret, body.clear_api_secret)
     except ga_config.GAConfigError as exc:
         raise HTTPException(422, str(exc))
     return ga_config.public_view(cfg)

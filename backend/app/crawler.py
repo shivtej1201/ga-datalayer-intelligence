@@ -19,7 +19,7 @@ from urllib.parse import urljoin, urlsplit
 from playwright.async_api import Error as PWError
 from playwright.async_api import TimeoutError as PWTimeout
 
-from . import security
+from . import ga_config, security
 from .analysis import analyze_page
 from .browser_pool import BrowserCrashed, BrowserPool
 from .config import settings
@@ -410,6 +410,7 @@ async def crawl_url(pool: BrowserPool, url: str, cfg=settings, *, job_id=None, u
     if code is None:
         if limiter:
             limiter.record(True, raw["timings"].get("navigation_ms"))
+        raw["expected_measurement_id"] = ga_config.expected_measurement_id()
         with stage("ANALYSIS", log, url=url):
             analysis = await asyncio.to_thread(analyze_page, raw, cfg)
         status = raw.get("status_code") or 0

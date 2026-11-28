@@ -15,6 +15,8 @@ class Settings(BaseSettings):
     ga_property_id: str = ""
     google_application_credentials: str = ""
     ga_credentials_json: str = ""
+    ga_measurement_id: str = ""           # expected G-XXXX for audits
+    ga_api_secret: str = ""               # Measurement Protocol API secret
 
     # --- Storage ---
     ga_db_path: str = "./ga_datalayer.db"

@@ -270,7 +270,19 @@ def analyze_page(raw: dict, cfg) -> dict:
     if not all_mids:
         issues.append(_issue("MEASUREMENT_ID_MISSING", "MEDIUM", "GA4 Measurement ID not detected",
                              "No G-* Measurement ID was detected in page source, gtag config, GTM runtime or GA network hits.",
-                             {"sources_checked": ["script src", "inline scripts", "gtag config", "gtm runtime", "collect tid"]}))
+                             {"sources_checked": ["script src", "inline scripts", "gtag config", "gtm runtime", "collect tid"],
+                              "expected": raw.get("expected_measurement_id") or None}))
+    expected = (raw.get("expected_measurement_id") or "").upper()
+    if expected and all_mids:
+        if expected not in all_mids:
+            issues.append(_issue("MEASUREMENT_ID_MISMATCH", "HIGH", "Page is not tagged with the expected Measurement ID",
+                                 f"Expected {expected} (GA settings) but the page uses {', '.join(sorted(all_mids))}.",
+                                 {"expected": expected, "observed": sorted(all_mids), "on_network": sorted(mids_network)}))
+        elif mids_network - {expected}:
+            others = sorted(mids_network - {expected})
+            issues.append(_issue("UNEXPECTED_MEASUREMENT_ID", "LOW", "GA4 hits also sent to another property",
+                                 f"Besides {expected}, GA4 hits were sent to {', '.join(others)} (staging tag or duplicate setup?).",
+                                 {"expected": expected, "other_measurement_ids": others}))
     if gtm_status == "NOT_DETECTED":
         issues.append(_issue("GTM_ID_MISSING", "LOW", "GTM container not detected",
                              "No GTM-* container was detected in page source, network or runtime.", {"gtm_status": gtm_status}))
